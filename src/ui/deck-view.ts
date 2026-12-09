@@ -60,8 +60,8 @@ export class DeckView {
       h("div.deck-meta", {}, this.title, this.statusEl),
       btn("LOAD", { title: "Load a .nes ROM file (or drop one on the deck)", onClick: () => fileInput.click() }),
       btn("CRATE", { title: "Pick from your ROM crate", onClick: () => hooks.onOpenCrate(deck) }),
-      (this.stateEls.pause = btn("PAUSE", { title: "Pause / resume emulation", onClick: () => deck.togglePause() })),
-      btn("RESET", { title: "Power-cycle the console", onClick: () => deck.reset() }),
+      (this.stateEls.pause = btn("PAUSE", { midi: `${id}.pause`, title: "Pause / resume emulation", onClick: () => deck.togglePause() })),
+      btn("RESET", { midi: `${id}.reset`, title: "Power-cycle the console", onClick: () => deck.reset() }),
       fileInput,
     );
 
@@ -106,6 +106,7 @@ export class DeckView {
         color: this.accent,
         format: (v) => `${v.toFixed(2)}x`,
         onChange: (v) => deck.setSpeed(v),
+        midi: `${id}.speed`,
         title: "Playback speed: pitch and tempo together, like a turntable. Double-click for 1.00x.",
       },
       "h",
@@ -115,17 +116,17 @@ export class DeckView {
       "div.row.transport",
       {},
       this.speedFader.el,
-      (this.stateEls.screw = btn("SCREW", { title: "Chopped & screwed: glide down to 0.70x (toggle)", onClick: () => deck.toggleScrew() })),
-      (this.stateEls.brake = btn("BRAKE", { title: "Hold: turntable brake to a stop", onDown: () => deck.setBrake(true), onUp: () => deck.setBrake(false) })),
-      btn("SPIN", { title: "Spinback: rewind the last 2 beats", onClick: () => deck.spinback() }),
-      (this.stateEls.rev = btn("REV", { title: "Reverse (loops the last bar if no loop is set)", onClick: () => deck.toggleReverse() })),
+      (this.stateEls.screw = btn("SCREW", { midi: `${id}.screw`, title: "Chopped & screwed: glide down to 0.70x (toggle)", onClick: () => deck.toggleScrew() })),
+      (this.stateEls.brake = btn("BRAKE", { midi: `${id}.brake`, title: "Hold: turntable brake to a stop", onDown: () => deck.setBrake(true), onUp: () => deck.setBrake(false) })),
+      btn("SPIN", { midi: `${id}.spin`, title: "Spinback: rewind the last 2 beats", onClick: () => deck.spinback() }),
+      (this.stateEls.rev = btn("REV", { midi: `${id}.rev`, title: "Reverse (loops the last bar if no loop is set)", onClick: () => deck.toggleReverse() })),
     );
 
     const tempo = h(
       "div.row.tempo",
       {},
       h("div.bpm-box", {}, h("span.ctl-label", {}, "BPM"), this.bpmEl),
-      btn("TAP", { title: "Tap along to set the tempo", onClick: () => deck.tap() }),
+      btn("TAP", { midi: `${id}.tap`, title: "Tap along to set the tempo", onClick: () => deck.tap() }),
       btn("AUTO", {
         title: "Detect tempo from the last 8 seconds",
         onClick: () => {
@@ -133,7 +134,7 @@ export class DeckView {
           toast(b ? `Deck ${id}: ${b} BPM` : `Deck ${id}: couldn't find a beat`);
         },
       }),
-      btn("SYNC", { title: "Match speed to the other deck's tempo", onClick: () => deck.syncTo(hooks.other()) }),
+      btn("SYNC", { midi: `${id}.sync`, title: "Match speed to the other deck's tempo", onClick: () => deck.syncTo(hooks.other()) }),
       h("span.sep"),
       ...this.cueButtons(),
     );
@@ -148,14 +149,14 @@ export class DeckView {
 
     const loops = h("div.row.loops", {}, h("span.ctl-label", {}, "LOOP"));
     for (const beats of [1, 2, 4, 8, 16]) {
-      const b = btn(String(beats), { title: `Loop the last ${beats} beat${beats > 1 ? "s" : ""}`, onClick: () => deck.setLoop(beats) });
+      const b = btn(String(beats), { midi: `${id}.loop${beats}`, title: `Loop the last ${beats} beat${beats > 1 ? "s" : ""}`, onClick: () => deck.setLoop(beats) });
       this.loopEls[beats] = b;
       loops.append(b);
     }
-    loops.append(btn("EXIT", { title: "Back to the live game audio", cls: "exit", onClick: () => deck.exitLoop() }));
+    loops.append(btn("EXIT", { midi: `${id}.exit`, title: "Back to the live game audio", cls: "exit", onClick: () => deck.exitLoop() }));
     loops.append(h("span.sep"), h("span.ctl-label", {}, "STUTTER"));
     for (const [label, frac] of [["1/2", 1 / 2], ["1/4", 1 / 4], ["1/8", 1 / 8], ["1/16", 1 / 16], ["1/32", 1 / 32]] as const) {
-      loops.append(btn(label, { title: `Hold: repeat the last ${label} note`, cls: "stut", onDown: () => deck.stutterDown(frac), onUp: () => deck.stutterUp() }));
+      loops.append(btn(label, { midi: `${id}.stutter${label.replace("/", "_")}`, title: `Hold: repeat the last ${label} note`, cls: "stut", onDown: () => deck.stutterDown(frac), onUp: () => deck.stutterUp() }));
     }
 
     const padRow = h("div.pads");
@@ -163,6 +164,7 @@ export class DeckView {
       const key = PAD_KEYS[id][i].replace("Digit", "").replace("Key", "");
       const p = btn("", {
         cls: "pad",
+        midi: `${id}.pad${i + 1}`,
         title: `Slice ${i + 1}: hold to play it (key ${key})`,
         onDown: () => deck.padDown(i),
         onUp: () => deck.padUp(i),
@@ -175,6 +177,7 @@ export class DeckView {
     const chops = h("div.row.chops", {}, h("span.ctl-label", {}, "CHOP"));
     for (const name of Object.keys(CHOP_PATTERNS)) {
       const b = btn(name, {
+        midi: `${id}.chop.${name}`,
         title: `Re-sequence the loop's 8 slices: ${CHOP_PATTERNS[name].map((x) => (x < 0 ? "-" : x + 1)).join(" ")}`,
         onClick: () => deck.setChop(deck.chopPattern === name ? null : name),
       });
@@ -220,6 +223,7 @@ export class DeckView {
     for (let i = 0; i < 4; i++) {
       const b = btn(String(i + 1), {
         cls: "cue",
+        midi: `${this.deck.id}.cue${i + 1}`,
         title: `Hot cue ${i + 1}: first press saves the game state here, later presses jump back. Shift-click clears.`,
         onClick: (e) => this.deck.hotCue(i, e.shiftKey),
       });

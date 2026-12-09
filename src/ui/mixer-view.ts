@@ -32,10 +32,10 @@ export class MixerView {
       const set = (k: keyof typeof s.values) => (v: number) => s.set(e.ctx, k, v);
       const color = ACCENT[id];
       const mk = (k: keyof typeof s.values, label: string, min: number, max: number, reset: number, bipolar: boolean, format: (v: number) => string, title?: string) =>
-        (this.knobs[`${id}.${k}`] = new Knob({ label, min, max, value: s.values[k], reset, bipolar, format, onChange: set(k), color, title }));
+        (this.knobs[`${id}.${k}`] = new Knob({ label, min, max, value: s.values[k], reset, bipolar, format, onChange: set(k), color, title, midi: `${id}.${k}` }));
       const meter = h("div.meter", {}, h("div.meter-fill"));
       this.meters[id] = meter;
-      const fader = new Fader({ label: "VOL", min: 0, max: 1, value: s.values.fader, reset: 0.8, format: pct, onChange: set("fader"), color, title: `Deck ${id} channel fader` });
+      const fader = new Fader({ label: "VOL", min: 0, max: 1, value: s.values.fader, reset: 0.8, format: pct, onChange: set("fader"), color, title: `Deck ${id} channel fader`, midi: `${id}.fader` });
       this.knobs[`${id}.fader`] = fader;
       const el = h(
         "div.strip",
@@ -70,6 +70,7 @@ export class MixerView {
         bipolar: true,
         format: (v) => (Math.abs(v) < 0.02 ? "A = B" : v < 0 ? `A ${Math.round(-v * 100)}` : `B ${Math.round(v * 100)}`),
         onChange: (v) => e.setXfader(v),
+        midi: "xfader",
         color: "#ffc04d",
         title: "Crossfader (keys: Left/Right arrows, Shift to slam, Down to center)",
       },
@@ -79,6 +80,7 @@ export class MixerView {
     const curves = h("div.curves", {}, h("span.ctl-label", {}, "CURVE"));
     for (const c of ["smooth", "linear", "cut"] as XfCurve[]) {
       const b = btn(c.toUpperCase(), {
+        midi: `curve.${c}`,
         title: { smooth: "Equal-power blend", linear: "Linear blend", cut: "Scratch cut: both decks full until the edges" }[c],
         onClick: () => {
           e.curve = c;
@@ -92,7 +94,7 @@ export class MixerView {
     const fx = h(
       "div.fx",
       {},
-      (this.knobs.echo = new Knob({ label: "ECHO", min: 0, max: 0.9, value: e.echo, reset: 0, format: pct, onChange: (v) => { e.echo = v; e.applyMix(); }, color: "#ffc04d", title: "Tempo-synced echo send" })).el,
+      (this.knobs.echo = new Knob({ label: "ECHO", min: 0, max: 0.9, value: e.echo, reset: 0, format: pct, onChange: (v) => { e.echo = v; e.applyMix(); }, color: "#ffc04d", title: "Tempo-synced echo send", midi: "echo" })).el,
       (this.knobs.echoTime = new Knob({
         label: "TIME",
         min: 0,
@@ -102,14 +104,16 @@ export class MixerView {
         format: (v) => ["1/8", "3/16", "1/4", "3/8", "1/2"][Math.round(v)],
         onChange: (v) => { e.echoTime = [0.5, 0.75, 1, 1.5, 2][Math.round(v)]; e.applyMix(); },
         color: "#ffc04d",
+        midi: "echoTime",
         title: "Echo time in beats of the master tempo",
       })).el,
-      (this.knobs.crush = new Knob({ label: "CRUSH", min: 0, max: 1, value: e.crush, reset: 0, format: pct, onChange: (v) => { e.crush = v; e.applyMix(); }, color: "#ffc04d", title: "Bit-crush and downsample the master" })).el,
-      (this.knobs.master = new Knob({ label: "MASTER", min: 0, max: 1.2, value: e.masterVol, reset: 0.85, format: pct, onChange: (v) => { e.masterVol = v; e.applyMix(); }, color: "#ffffff" })).el,
+      (this.knobs.crush = new Knob({ label: "CRUSH", min: 0, max: 1, value: e.crush, reset: 0, format: pct, onChange: (v) => { e.crush = v; e.applyMix(); }, color: "#ffc04d", title: "Bit-crush and downsample the master", midi: "crush" })).el,
+      (this.knobs.master = new Knob({ label: "MASTER", min: 0, max: 1.2, value: e.masterVol, reset: 0.85, format: pct, onChange: (v) => { e.masterVol = v; e.applyMix(); }, color: "#ffffff", midi: "master" })).el,
     );
 
     this.recBtn = btn("REC", {
       cls: "rec",
+      midi: "rec",
       title: "Record your set to an audio file",
       onClick: async () => {
         if (!e.recording) this.recStart = performance.now();

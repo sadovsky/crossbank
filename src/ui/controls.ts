@@ -2,6 +2,7 @@
 // horizontally on the crossfader), scroll to nudge, double-click to reset,
 // hold Shift for fine moves.
 import { clamp, h } from "../util";
+import { midi } from "../midi";
 
 interface RangeOpts {
   label: string;
@@ -14,6 +15,8 @@ interface RangeOpts {
   onChange: (v: number) => void;
   color?: string;
   title?: string;
+  /** MIDI-learn id, e.g. "A.speed". */
+  midi?: string;
 }
 
 abstract class RangeControl {
@@ -28,6 +31,12 @@ abstract class RangeControl {
   protected mount() {
     this.el = this.build();
     this.render();
+    if (this.o.midi)
+      midi.register(this.o.midi, {
+        kind: "range",
+        el: this.el,
+        set: (n) => this.set(this.o.min + n * (this.o.max - this.o.min), true),
+      });
   }
   protected abstract build(): HTMLElement;
   protected abstract render(): void;
@@ -196,6 +205,7 @@ export function btn(
     onClick?: (e: MouseEvent) => void;
     onDown?: (e: PointerEvent) => void;
     onUp?: (e: PointerEvent) => void;
+    midi?: string;
   } = {},
 ) {
   const b = h("button.btn", { class: opts.cls, title: opts.title, type: "button" }, label);
@@ -217,6 +227,20 @@ export function btn(
     };
     b.addEventListener("pointerup", release);
     b.addEventListener("pointercancel", release);
+  }
+  if (opts.midi) {
+    const fake = {} as any;
+    midi.register(opts.midi, {
+      kind: "button",
+      el: b,
+      press: (down) => {
+        if (opts.onDown || opts.onUp) {
+          b.classList.toggle("held", down);
+          if (down) opts.onDown?.(fake);
+          else opts.onUp?.(fake);
+        } else if (down) opts.onClick?.(fake);
+      },
+    });
   }
   return b;
 }

@@ -9,6 +9,7 @@ import { RegistersView, REG_KEYS } from "./ui/registers-view";
 import { VjStage } from "./ui/vj";
 import { btn } from "./ui/controls";
 import { clamp, h, toast } from "./util";
+import { midi } from "./midi";
 
 const DEMOS: { file: string; name: string; bpm: number }[] = [
   { file: "neon-bank.nes", name: "Neon Bank (demo cart A).nes", bpm: 150 },
@@ -215,6 +216,7 @@ async function start() {
     h("div.logo", {}, h("span.logo-cross", {}, "CROSS"), h("span.logo-bank", {}, "BANK")),
     h("div.top-mid", {}, h("span.fine", {}, "NES ROM DJ  -  drop .nes files on a deck")),
     btn("CRATE", { title: "Your ROM library", onClick: () => openCrate(null) }),
+    btn("MIDI", { cls: "midi-btn", title: "MIDI learn: click a control, then move a knob or hit a pad on your controller. Right-click unbinds.", onClick: () => midi.toggleLearn() }),
     btn("VJ", { title: "Open the VJ stage: both games blended by the crossfader (V)", onClick: () => vj.toggle() }),
     btn("?", { title: "Keys and how it works (?)", onClick: () => (help.hidden = !help.hidden) }),
   );
@@ -260,6 +262,10 @@ async function start() {
     const t = e.target as HTMLElement;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (midi.learning && e.code === "Escape") {
+      midi.toggleLearn();
+      return;
+    }
     if (focused) {
       if (e.code === "Escape") {
         setFocus(null);
@@ -412,6 +418,7 @@ function buildHelp() {
     ["C / N", "Spinback deck A / B"],
     ["Backspace", "Exit loops and chops on both decks"],
     ["V / Shift+V / M", "VJ stage / fullscreen / blend mode"],
+    ["MIDI", "Press MIDI, click any knob/fader/button, then move or hit a control on your controller. Right-click unbinds. Esc ends learn mode."],
     ["Click a game", "Play it: arrows, X = A, Z = B, Enter = Start, Right Shift = Select. Esc releases. Gamepads work too."],
   ];
   const tips = [
@@ -437,3 +444,8 @@ function buildHelp() {
 }
 
 bootScreen();
+
+// Offline support once built: a gig shouldn't depend on venue wifi.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}

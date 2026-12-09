@@ -818,10 +818,11 @@ button {
 }
 .reg-btns .btn {
   flex: 1;
-  padding: 3px 2px;
+  padding: 3px 1px;
   font-size: 10px;
+  letter-spacing: 0.02em;
 }
-.reg:not(.full) .reg-btns .btn:not(:first-child) {
+.reg:not(.full) .reg-btns .btn:not(.sto) {
   opacity: 0.35;
   pointer-events: none;
 }
@@ -975,4 +976,22 @@ button {
 .toast.out {
   opacity: 0;
   transform: translateY(6px);
+}
+
+/* ---------------------------------------------------------- MIDI learn */
+body.midi-learn [data-midi] {
+  outline: 1px dashed rgba(255, 192, 77, 0.55);
+  outline-offset: 2px;
+  cursor: crosshair !important;
+}
+body.midi-learn [data-midi].midi-bound {
+  outline: 1px solid rgba(54, 242, 196, 0.8);
+}
+body.midi-learn [data-midi].midi-armed {
+  outline: 2px solid var(--amber);
+  animation: pulse 0.8s infinite;
+}
+body.midi-learn .midi-btn {
+  background: var(--amber);
+  color: #000;
 }

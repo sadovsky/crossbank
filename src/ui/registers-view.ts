@@ -18,7 +18,7 @@ export class RegistersView {
       const thumb = h("img.reg-thumb", { alt: "" }) as HTMLImageElement;
       const wave = h("canvas.reg-wave");
       const info = h("div.reg-info");
-      const play = btn("PLAY", { title: "Play the stored clip over the mix (click again to stop)", onClick: () => bank.play(i) });
+      const play = btn("PLAY", { midi: `reg${i}.play`, title: "Play the stored clip over the mix (click again to stop)", onClick: () => bank.play(i) });
       const root = h(
         "div.reg",
         {},
@@ -36,7 +36,8 @@ export class RegistersView {
         h(
           "div.reg-btns",
           {},
-          btn("STO", { title: `Store the current moment: both games, the mixer, and the last beats of audio (Shift+${key})`, onClick: () => bank.store(i) }),
+          btn("RCL", { midi: `reg${i}.recall`, title: `Recall this moment (key ${key})`, onClick: () => bank.slots[i] && this.recall(i) }),
+          btn("STO", { cls: "sto", midi: `reg${i}.store`, title: `Store the current moment: both games, the mixer, and the last beats of audio (Shift+${key})`, onClick: () => bank.store(i) }),
           play,
           btn(">A", { title: "Drop the clip into deck A as a loop to chop", onClick: () => bank.toDeck(i, "A") }),
           btn(">B", { title: "Drop the clip into deck B as a loop to chop", onClick: () => bank.toDeck(i, "B") }),
@@ -99,7 +100,7 @@ export class RegistersView {
         return;
       }
       if (r.thumb) s.thumb.src = r.thumb;
-      const names = (["A", "B"] as const).map((id) => r.decks[id]?.romName.replace(/\.nes$/i, "").slice(0, 12) ?? "-");
+      const names = (["A", "B"] as const).map((id) => r.decks[id]?.romName.replace(/\.nes$/i, "").replace(/\s*[([].*$/, "").slice(0, 14) ?? "-");
       s.info.textContent = `${names.join(" x ")}${r.clip ? `  ${r.clip.beats}b ${r.clip.bpm.toFixed(0)}` : ""}`;
       if (!this.drawn.has(r)) {
         this.drawn.add(r);

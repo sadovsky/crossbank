@@ -371,8 +371,8 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
 
   /** Load an external buffer (e.g. a register clip) as this deck's loop. */
   loadLoopAudio(l: Float32Array, r: Float32Array, bpm?: number) {
-    this.loop = { from: -1, to: -1 + l.length, beats: l.length / this.beatFrames };
     if (bpm) this.bpm = bpm;
+    this.loop = { from: -1, to: -1 + l.length, beats: l.length / this.beatFrames };
     this.loopBuf = { l: l.slice(), r: r.slice(), from: -1 };
     this.node.port.postMessage({ type: "loopData", l: this.loopBuf.l, r: this.loopBuf.r });
     this.chopPattern = null;

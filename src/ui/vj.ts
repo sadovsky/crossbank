@@ -83,7 +83,7 @@ export class VjStage {
       h(
         "div.vj-hint",
         {},
-        "V close  -  M mode  -  F fullscreen  -  the crossfader blends the games",
+        "V close  -  M mode  -  Shift+V or double-click for fullscreen  -  the crossfader blends the games",
       ),
     );
     this.el.addEventListener("dblclick", () => this.fullscreen());
