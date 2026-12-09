@@ -4,8 +4,10 @@
 them with a crossfader, slice and chop the audio, slow it down until it's
 screwed, and bank whole moments of your set in registers.
 
-**Run it:** https://sadovsky.github.io/crossbank/ (Chrome or Edge recommended,
-on Windows or anywhere else)
+**Run it:** https://manvsmidi.com/play/crossbank/ (project page:
+https://manvsmidi.com/projects/crossbank/), or the GitHub Pages build at
+https://sadovsky.github.io/crossbank/. Chrome or Edge recommended, on Windows
+or anywhere else.
 
 Two original demo cartridges come preloaded so you can start mixing right
 away. Drop your own `.nes` ROM dumps onto a deck to play those.
