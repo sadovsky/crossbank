@@ -1,0 +1,9 @@
+node_modules
+dist
+test-results
+playwright-report
+*.local
+.DS_Store
+# never commit commercial ROMs
+*.nes
+!public/demo/*.nes
