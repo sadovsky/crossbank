@@ -995,3 +995,13 @@ body.midi-learn .midi-btn {
   background: var(--amber);
   color: #000;
 }
+
+/* --------------------------------------------------------------- music */
+.tracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.btn.track {
+  min-width: 26px;
+}

@@ -38,6 +38,23 @@ music are always in step: slow the music down and the game slows down with it.
 - **Chop patterns** re-sequence the 8 slices in time: STUTTER, BOUNCE,
   BACKSPIN, HOUSE, ROLL.
 
+**Finding the music in real games.** Many games are silent until you press
+Start, so each deck has **AUTO-START** (on by default): while the game is
+silent it taps Start, then A, a couple of seconds apart, and stops as soon as
+music plays or you press a game button yourself. When music starts, hot cue 1
+is set to just before it, and after 8 seconds the tempo is detected.
+
+**FIND MUSIC** rips the songs out of the cartridge. It finds the game's
+"play song" variable the way NSF rippers do by hand: it logs which RAM bytes
+were written as the music started, then pokes values into them from a save
+state and listens, headless and in a background worker (about 10 seconds).
+Each distinct tune becomes a numbered track button; press one to jump straight
+to that song. Results are cached per ROM. It scans from where your deck found
+music, so if a game needs more than Start/A to get going, play into it first.
+Tested on Super Mario Bros. (7 tracks), Super Mario Bros. 3 (8) and 1942 (16);
+some "tracks" may be jingles or sound effects, and games with unusual sound
+engines may find none.
+
 **Mixer.** Per deck: trim, 3-band EQ with kill (full left removes the band
 completely), a one-knob filter (left = low-pass, right = high-pass), a channel
 fader and a level meter. Crossfader with smooth, linear and cut (scratch)
@@ -109,6 +126,8 @@ How it fits together:
   (variable rate, loops, slices, reverse, chop patterns, slip), the master
   crusher, and the tap that feeds register clips.
 - `src/audio/engine.ts` is the mixer graph.
+- `src/music-scan.ts` is auto-start, music detection and the song scanner
+  (run in `src/scan-worker.ts`).
 - `src/registers.ts` is the register bank; `src/store.ts` is IndexedDB.
 - `src/ui/` holds the views and canvas/WebGL visualizers.
 - `tools/make-demo-roms.mjs` assembles the two demo cartridges with a tiny

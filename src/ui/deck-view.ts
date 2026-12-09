@@ -9,6 +9,7 @@ export interface DeckViewHooks {
   onLoadFile: (deck: Deck, file: File) => void;
   onOpenCrate: (deck: Deck) => void;
   onFocusGame: (deck: Deck | null) => void;
+  onScan: (deck: Deck) => void;
   other: () => Deck;
 }
 
@@ -33,6 +34,9 @@ export class DeckView {
   private chopEls: Record<string, HTMLElement> = {};
   private loopEls: Record<number, HTMLElement> = {};
   private statusEl: HTMLElement;
+  private trackRow: HTMLElement;
+  private scanBtn: HTMLElement;
+  private trackSig = "";
   readonly accent: string;
 
   constructor(readonly deck: Deck, hooks: DeckViewHooks) {
@@ -185,6 +189,18 @@ export class DeckView {
       chops.append(b);
     }
 
+    this.scanBtn = btn("FIND MUSIC", {
+      midi: `${id}.scan`,
+      title: "Search the cartridge for its songs (about 10 s, in the background; click again to cancel). Tip: play into the game first so the scan starts from where you are.",
+      onClick: () => hooks.onScan(deck),
+    });
+    this.stateEls.auto = btn("AUTO-START", {
+      title: "While the game is silent, tap Start, then A, until music plays. Stops as soon as you press a game button.",
+      onClick: () => deck.setAutoStart(!deck.autoStart),
+    });
+    this.trackRow = h("div.tracks");
+    const music = h("div.row.music", {}, h("span.ctl-label", {}, "MUSIC"), this.stateEls.auto, this.scanBtn, this.trackRow);
+
     this.el = h(
       "section.deck",
       { class: `deck-${id}` },
@@ -196,6 +212,7 @@ export class DeckView {
       loops,
       padRow,
       chops,
+      music,
     );
     this.el.style.setProperty("--accent", this.accent);
 
@@ -286,6 +303,30 @@ export class DeckView {
     for (const [beats, b] of Object.entries(this.loopEls)) b.classList.toggle("on", !!d.loop && Math.abs(d.loop.beats - +beats) < 0.01);
     this.pads.forEach((p, i) => p.classList.toggle("on", d.heldPad === i));
     this.el.classList.toggle("empty", !d.loaded);
+    this.stateEls.auto.classList.toggle("on", d.autoStart);
+    this.syncTracks();
+  }
+
+  private syncTracks() {
+    const d = this.deck;
+    const sig = `${d.tracks.length}:${d.currentTrack}`;
+    this.scanBtn.textContent = d.scanProgress !== null ? `SCANNING ${Math.round(d.scanProgress * 100)}%` : d.tracks.length ? "RESCAN" : "FIND MUSIC";
+    this.scanBtn.classList.toggle("on", d.scanProgress !== null);
+    if (sig === this.trackSig) return;
+    this.trackSig = sig;
+    this.trackRow.replaceChildren(
+      ...d.tracks.map((t, i) => {
+        const what = i === 0 ? "The music the scan first heard" : `Song request $${t.addr.toString(16).toUpperCase().padStart(4, "0")} = ${t.value}`;
+        const b = btn(String(i + 1), {
+          cls: "track",
+          midi: `${d.id}.track${i + 1}`,
+          title: `${what}: ${t.preview.map(noteName).join(" ")}...`,
+          onClick: () => d.playTrack(i),
+        });
+        b.classList.toggle("on", d.currentTrack === i);
+        return b;
+      }),
+    );
   }
 
   setFocused(on: boolean) {
@@ -306,7 +347,8 @@ export class DeckView {
     });
     const eff = d.effectiveSpeed;
     const mode = d.paused ? "PAUSED" : d.playMode === "live" ? "LIVE" : d.playMode === "chop" ? `CHOP ${d.chopPattern ?? ""}` : d.heldPad !== null ? `SLICE ${d.heldPad + 1}` : d.stutter ? "STUTTER" : "LOOP";
-    this.statusEl.textContent = d.loaded ? `${mode}  ${eff.toFixed(2)}x  ${(d.bpm * eff).toFixed(1)} BPM${d.starved && !d.paused ? "  (buffering)" : ""}` : "";
+    const pilot = d.autopilot && !d.autopilot.done && !d.musicFound ? "  AUTO-START (waiting for music)" : "";
+    this.statusEl.textContent = d.loaded ? `${mode}  ${eff.toFixed(2)}x  ${(d.bpm * eff).toFixed(1)} BPM${d.starved && !d.paused ? "  (buffering)" : ""}${pilot}` : "";
     // Pad slice activity.
     if (d.playMode === "loop" && d.loopBuf && d.heldPad === null && d.stutter === null) {
       const slice = Math.floor((d.loopPos / d.loopBuf.l.length) * 8);

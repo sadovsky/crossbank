@@ -181,8 +181,70 @@ async function start() {
     focused = d;
     for (const v of Object.values(views)) v.setFocused(v.deck === d);
   };
-  views.A = new DeckView(decks.A, { onLoadFile: loadFile, onOpenCrate: openCrate, onFocusGame: setFocus, other: () => decks.B });
-  views.B = new DeckView(decks.B, { onLoadFile: loadFile, onOpenCrate: openCrate, onFocusGame: setFocus, other: () => decks.A });
+  // Music scan: runs in a worker, results cached per ROM.
+  const scanning = new Map<Deck, Worker>();
+  function scan(deck: Deck) {
+    if (!deck.romData) return;
+    const running = scanning.get(deck);
+    if (running) {
+      running.terminate();
+      scanning.delete(deck);
+      deck.scanProgress = null;
+      deck.emit("state", undefined);
+      return;
+    }
+    const w = new Worker(new URL("./scan-worker.ts", import.meta.url), { type: "module" });
+    scanning.set(deck, w);
+    const hash = deck.romHash;
+    deck.scanProgress = 0;
+    deck.emit("state", undefined);
+    const finish = () => {
+      w.terminate();
+      scanning.delete(deck);
+      deck.scanProgress = null;
+      deck.emit("state", undefined);
+    };
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === "progress") {
+        deck.scanProgress = m.p;
+        deck.emit("state", undefined);
+      } else if (m.type === "done") {
+        finish();
+        if (deck.romHash !== hash) return;
+        if (!m.result) {
+          toast(`Deck ${deck.id}: no music found. Play into the game until music plays, then FIND MUSIC again.`, "warn");
+          return;
+        }
+        deck.setScan(m.result);
+        store.setPref(`tracks:${hash}`, m.result).catch(() => {});
+        const n = m.result.tracks.length;
+        toast(`Deck ${deck.id}: found ${n} track${n === 1 ? "" : "s"}`);
+      } else {
+        finish();
+        toast(`Deck ${deck.id}: scan failed (${m.message})`, "warn");
+      }
+    };
+    w.onerror = (e) => {
+      finish();
+      toast(`Deck ${deck.id}: scan failed (${e.message})`, "warn");
+    };
+    w.postMessage({ rom: deck.romData, startState: deck.preMusic ?? undefined });
+  }
+  for (const d of Object.values(decks)) {
+    d.on("music", (msg) => toast(`Deck ${d.id}: ${msg}`));
+    d.on("loaded", () => {
+      const hash = d.romHash;
+      store
+        .getPref<any>(`tracks:${hash}`)
+        .then((r) => r && d.romHash === hash && d.setScan(r))
+        .catch(() => {});
+    });
+  }
+
+  const hooks = { onLoadFile: loadFile, onOpenCrate: openCrate, onFocusGame: setFocus, onScan: scan };
+  views.A = new DeckView(decks.A, { ...hooks, other: () => decks.B });
+  views.B = new DeckView(decks.B, { ...hooks, other: () => decks.A });
   const mixer = new MixerView(engine);
 
   const thumb = document.createElement("canvas");

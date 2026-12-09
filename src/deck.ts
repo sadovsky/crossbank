@@ -4,6 +4,7 @@
 import { NES } from "jsnes";
 import { CaptureRing, estimateBpm } from "./audio/capture";
 import { Emitter } from "./util";
+import { saveState, loadState, apuNotes, MusicDetector, Autopilot, FoundTrack, ScanResult } from "./music-scan";
 
 export const CHANNELS = ["PULSE 1", "PULSE 2", "TRIANGLE", "NOISE", "DMC"] as const;
 const CPU_HZ = 1789773;
@@ -35,7 +36,7 @@ export const CHOP_PATTERNS: Record<string, number[]> = {
   ROLL: [0, 0, 0, 0, 4, 4, 6, 6],
 };
 
-export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
+export class Deck extends Emitter<{ loaded: void; state: void; frame: void; music: string }> {
   readonly id: DeckId;
   readonly node: AudioWorkletNode;
   readonly sampleRate: number;
@@ -73,6 +74,25 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
   hotCues: (object | null)[] = [null, null, null, null];
 
   readonly history: ChannelState[][] = [];
+
+  // Music finding.
+  autoStart = true;
+  autopilot: Autopilot | null = null;
+  private detector = new MusicDetector();
+  private heldButton = -1;
+  private releaseAt = -1;
+  private silentRun = 999;
+  private soundStart = 0;
+  private stateRing: { frame: number; state: object }[] = [];
+  /** Save state from just before the music first started. */
+  preMusic: object | null = null;
+  musicFound = false;
+  private musicFrame = 0;
+  private bpmFromUser = false;
+  tracks: FoundTrack[] = [];
+  trackBase: object | null = null;
+  currentTrack = -1;
+  scanProgress: number | null = null;
   private bufL = new Float32Array(4096);
   private bufR = new Float32Array(4096);
   private bufN = 0;
@@ -128,12 +148,16 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
   async load(data: Uint8Array, name: string, bpm?: number) {
     this.romData = data;
     this.romName = name;
-    if (bpm) this.bpm = bpm;
+    this.bpm = bpm ?? 120;
     this.romHash = await hashBytes(data);
     this.nes = this.makeNes();
     this.nes.loadROM(data);
     this.patchApu();
     this.hotCues = [null, null, null, null];
+    this.bpmFromUser = !!bpm;
+    this.resetMusicState();
+    this.tracks = [];
+    this.trackBase = null;
     this.exitLoop();
     this.flush();
     this.paused = false;
@@ -146,6 +170,96 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
     this.nes.reset();
     this.patchApu();
     this.flush();
+    this.resetMusicState();
+    this.emit("state", undefined);
+  }
+
+  private resetMusicState() {
+    this.detector.reset();
+    this.autopilot = this.autoStart ? new Autopilot() : null;
+    this.releaseButton();
+    this.silentRun = 999;
+    this.soundStart = 0;
+    this.stateRing = [];
+    this.preMusic = null;
+    this.musicFound = false;
+    this.currentTrack = -1;
+  }
+
+  setAutoStart(on: boolean) {
+    this.autoStart = on;
+    if (!on) {
+      this.autopilot = null;
+      this.releaseButton();
+    } else if (!this.musicFound) this.autopilot = new Autopilot();
+    this.emit("state", undefined);
+  }
+
+  private releaseButton() {
+    if (this.heldButton >= 0) this.nes.buttonUp(1, this.heldButton as any);
+    this.heldButton = -1;
+  }
+
+  /** Per-frame music bookkeeping: autopilot presses, onset, auto cue/BPM. */
+  private watchMusic() {
+    const f = this.frameCount;
+    if (f === this.releaseAt) this.releaseButton();
+    const notes = apuNotes(this.nes);
+    this.detector.push(notes);
+    if (notes.length === 0) this.silentRun++;
+    else {
+      if (this.silentRun >= 30) this.soundStart = f;
+      this.silentRun = 0;
+    }
+    // A cheap rolling history of save states (one a second, last 5 s), so we
+    // can cue to just before the music started.
+    if (!this.musicFound && f % 60 === 0) {
+      this.stateRing.push({ frame: f, state: saveState(this.nes) });
+      if (this.stateRing.length > 5) this.stateRing.shift();
+    }
+    if (this.autopilot && !this.autopilot.done) {
+      const b = this.autopilot.step(this.detector, notes.length > 0);
+      if (b !== null) {
+        this.releaseButton();
+        this.nes.buttonDown(1, b as any);
+        this.heldButton = b;
+        this.releaseAt = f + 6;
+        this.emit("state", undefined);
+      }
+    }
+    if (!this.musicFound && this.detector.isMusic) {
+      this.musicFound = true;
+      this.musicFrame = f;
+      const before = [...this.stateRing].reverse().find((r) => r.frame <= this.soundStart - 20) ?? this.stateRing[0];
+      this.preMusic = before?.state ?? null;
+      this.stateRing = [];
+      if (this.preMusic && !this.hotCues[0]) this.hotCues[0] = this.preMusic;
+      this.emit("music", "Music found: cue 1 set");
+      this.emit("state", undefined);
+    }
+    // Once the music has run for 8 seconds, estimate its tempo.
+    if (this.musicFound && !this.bpmFromUser && f === this.musicFrame + 8 * 60) {
+      const b = this.autoBpm();
+      if (b) this.emit("music", `${b} BPM`);
+    }
+  }
+
+  /** Jump to a track found by the scan. */
+  playTrack(i: number) {
+    const t = this.tracks[i];
+    if (!t || !this.trackBase) return;
+    this.restoreEmu(this.trackBase);
+    if (t.addr >= 0) (this.nes as any).cpu.mem[t.addr] = t.value;
+    this.currentTrack = i;
+    this.autopilot = null;
+    this.emit("state", undefined);
+  }
+
+  setScan(r: ScanResult | null) {
+    this.tracks = r?.tracks ?? [];
+    this.trackBase = r?.base ?? null;
+    this.currentTrack = -1;
+    this.emit("state", undefined);
   }
 
   /** Drop queued audio, e.g. after jumping to a save state. */
@@ -220,6 +334,7 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
       this.produced += n;
     }
     this.frameCount++;
+    this.watchMusic();
     this.recordApu();
     this.emit("frame", undefined);
   }
@@ -302,7 +417,8 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
     }, 1300);
   }
 
-  setBpm(v: number) {
+  setBpm(v: number, fromUser = true) {
+    if (fromUser) this.bpmFromUser = true;
     this.bpm = Math.max(40, Math.min(300, Math.round(v * 10) / 10));
     this.emit("state", undefined);
   }
@@ -323,7 +439,7 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
     const now = this.capture.written;
     const buf = this.capture.slice(now - this.sampleRate * secs, now);
     const bpm = estimateBpm(buf.l, this.sampleRate);
-    if (bpm) this.setBpm(bpm);
+    if (bpm) this.setBpm(bpm, false);
     return bpm;
   }
 
@@ -495,13 +611,13 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
   hotCue(i: number, clear = false) {
     if (!this.loaded) return;
     if (clear) this.hotCues[i] = null;
-    else if (!this.hotCues[i]) this.hotCues[i] = this.nes.toJSON();
+    else if (!this.hotCues[i]) this.hotCues[i] = saveState(this.nes);
     else this.restoreEmu(this.hotCues[i]!);
     this.emit("state", undefined);
   }
 
   restoreEmu(state: object) {
-    this.nes.fromJSON(state as any);
+    loadState(this.nes, state);
     this.patchApu();
     (this.nes as any).papu.updateStereoPos();
     this.flush();
@@ -512,7 +628,7 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
     return {
       romHash: this.romHash,
       romName: this.romName,
-      emu: this.nes.toJSON(),
+      emu: saveState(this.nes),
       rate: this.speed,
       mutes: [...this.mutes],
       bpm: this.bpm,
@@ -534,6 +650,11 @@ export class Deck extends Emitter<{ loaded: void; state: void; frame: void }> {
 
   button(btn: number, down: boolean) {
     if (!this.loaded) return;
+    // The player has taken over: stop auto-pressing.
+    if (down && this.autopilot) {
+      this.autopilot = null;
+      this.releaseButton();
+    }
     if (down) this.nes.buttonDown(1, btn as any);
     else this.nes.buttonUp(1, btn as any);
   }
