@@ -93,8 +93,8 @@ async function start() {
     const entry: RomEntry = { hash: await hashBytes(data), name: f.name, data, added: Date.now() };
     const known = (await allRoms()).find((r) => r.hash === entry.hash);
     if (known?.bpm) entry.bpm = known.bpm;
-    store.putRom(entry).catch(() => {});
-    await loadEntry(deck, entry);
+    if (!demoEntries.some((d) => d.hash === entry.hash)) store.putRom(entry).catch(() => {});
+    await loadEntry(deck, known ?? entry);
     toast(`Deck ${deck.id}: ${f.name}`);
   }
 
