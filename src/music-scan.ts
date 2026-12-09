@@ -33,7 +33,18 @@ export interface ScanResult {
  * drift as the emulator keeps running. Always clone on save and on load.
  */
 export const saveState = (nes: NES): object => structuredClone(nes.toJSON());
-export const loadState = (nes: NES, s: object) => nes.fromJSON(structuredClone(s) as any);
+export function loadState(nes: NES, s: object) {
+  // States carry the APU's output rate; keep this emulator's own (a state
+  // from the 22.05 kHz scanner would otherwise make a deck play too fast).
+  const rate = (nes as any).opts.sampleRate;
+  nes.fromJSON(structuredClone(s) as any);
+  const p = (nes as any).papu;
+  if (p.sampleRate !== rate) {
+    p.sampleRate = rate;
+    p.sampleTimerMax = Math.floor((1024.0 * 1789772.5) / rate);
+    p.sampleTimer = 0;
+  }
+}
 
 /** Notes the melodic channels are playing right now (MIDI, rounded). */
 export function apuNotes(nes: NES): number[] {
@@ -172,7 +183,11 @@ export function scanRom(
   for (let f = 0; f < maxBoot; f++) {
     frameWrites = new Map();
     if (f === release) nes.buttonUp(1, START as any), nes.buttonUp(1, BUTTON_A as any);
-    nes.frame();
+    try {
+      nes.frame();
+    } catch {
+      return null; // the emulator can't run this game
+    }
     history.push({ f, w: frameWrites });
     if (history.length > 400) history.shift();
     const notes = apuNotes(nes);
@@ -222,7 +237,13 @@ export function scanRom(
     loadState(nes, base);
     // fromJSON resets the console, which builds a new CPU object.
     (nes as any).cpu.mem[addr] = value;
-    return fingerprint(nes, TRIAL, 20);
+    try {
+      return fingerprint(nes, TRIAL, 20);
+    } catch {
+      // That poke crashed the game: treat it as silence.
+      (nes as any).crashed = false;
+      return { fp: "", distinct: new Set<number>(), active: 0 };
+    }
   };
 
   // Phase A: which addresses change the music at all?
